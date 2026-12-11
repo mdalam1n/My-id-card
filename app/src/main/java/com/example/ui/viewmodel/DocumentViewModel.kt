@@ -134,13 +134,8 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
 
     fun addPersonalCard(title: String, cardNumber: String, notes: String): Boolean {
         val created = repository.addPersonalCard(title, cardNumber, notes)
-        return if (created != null) {
-            _userFeedback.value = "Card added (${created.title})"
-            true
-        } else {
-            _userFeedback.value = "Failed to add card"
-            false
-        }
+        _userFeedback.value = "Card added (${created.title})"
+        return true
     }
 
     fun updatePersonalCardDetails(cardId: String, title: String, cardNumber: String, notes: String) {

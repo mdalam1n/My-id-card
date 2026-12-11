@@ -3,11 +3,21 @@ package com.example
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -15,10 +25,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.DocType
+import com.example.ui.components.FullScreenImageViewer
 import com.example.ui.screens.DocumentDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PersonalCardsScreen
+import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.DocumentViewModel
+import com.example.widget.CurrencyRateWorker
 
 class MainActivity : ComponentActivity() {
 
@@ -26,8 +39,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Ensure the 3-hour periodic currency widget sync is scheduled
+        CurrencyRateWorker.schedulePeriodicWork(applicationContext)
         setContent {
-            MaterialTheme {
+            MyApplicationTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -46,43 +62,73 @@ private const val ROUTE_PERSONAL_CARDS = "personal_cards"
 @Composable
 fun AppNavigation(viewModel: DocumentViewModel) {
     val navController = rememberNavController()
+    val fullScreenTarget by viewModel.fullScreenTarget.collectAsState()
+    val feedbackMessage by viewModel.userFeedback.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    NavHost(navController = navController, startDestination = ROUTE_HOME) {
-
-        composable(ROUTE_HOME) {
-            HomeScreen(
-                viewModel = viewModel,
-                onNavigateToDetail = { docType ->
-                    navController.navigate("detail/${docType.name}")
-                },
-                onNavigateToPersonalCards = {
-                    navController.navigate(ROUTE_PERSONAL_CARDS)
-                }
-            )
+    LaunchedEffect(feedbackMessage) {
+        feedbackMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedback()
         }
+    }
 
-        composable(
-            route = ROUTE_DETAIL,
-            arguments = listOf(
-                navArgument("docTypeName") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val name = backStackEntry.arguments?.getString("docTypeName")
-            val docType = DocType.values().firstOrNull { it.name == name }
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(navController = navController, startDestination = ROUTE_HOME) {
 
-            if (docType != null) {
-                DocumentDetailScreen(
+            composable(ROUTE_HOME) {
+                HomeScreen(
                     viewModel = viewModel,
-                    docType = docType,
+                    onNavigateToDocument = { docType ->
+                        navController.navigate("detail/${docType.name}")
+                    },
+                    onNavigateToPersonalCards = {
+                        navController.navigate(ROUTE_PERSONAL_CARDS)
+                    }
+                )
+            }
+
+            composable(
+                route = ROUTE_DETAIL,
+                arguments = listOf(
+                    navArgument("docTypeName") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val name = backStackEntry.arguments?.getString("docTypeName")
+                val docType = DocType.entries.firstOrNull { it.name == name }
+
+                if (docType != null) {
+                    DocumentDetailScreen(
+                        viewModel = viewModel,
+                        docType = docType,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable(ROUTE_PERSONAL_CARDS) {
+                PersonalCardsScreen(
+                    viewModel = viewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
         }
 
-        composable(ROUTE_PERSONAL_CARDS) {
-            PersonalCardsScreen(
-                viewModel = viewModel,
-                onNavigateBack = { navController.popBackStack() }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+        )
+
+        // Full screen zoomable image preview modal
+        fullScreenTarget?.let { target ->
+            FullScreenImageViewer(
+                title = target.title,
+                imagePath = target.imagePath,
+                onDismiss = {
+                    viewModel.closeFullScreenPreview()
+                }
             )
         }
     }

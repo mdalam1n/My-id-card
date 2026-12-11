@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">My Personal Document</string>
+    <string name="widget_name">Clock &amp; SAR to BDT</string>
+    <string name="widget_description">4x2 Digital Clock and live SAR to BDT currency rate (updates every 3 hours).</string>
 </resources>

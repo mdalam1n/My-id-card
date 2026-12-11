@@ -144,11 +144,15 @@ class DocumentRepository(private val context: Context) {
         title: String,
         cardNumber: String = "",
         notes: String = ""
-    ): PersonalCard? {
+    ): PersonalCard {
         val currentCards = _personalCards.value
-        // Removed the 5-card restriction completely for unlimited personal cards
 
-        val nextSlot = currentCards.size
+        // Find next available slot index
+        val existingIndices = currentCards.map { it.slotIndex }.toSet()
+        var nextSlot = 0
+        while (nextSlot in existingIndices) {
+            nextSlot++
+        }
 
         val newCard = PersonalCard(
             id = "card_${System.currentTimeMillis()}_$nextSlot",
