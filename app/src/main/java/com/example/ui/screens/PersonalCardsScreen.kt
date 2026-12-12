@@ -318,12 +318,14 @@ fun PersonalCardsScreen(
                                 },
                                 onUploadFrontClick = {
                                     photoTarget = Pair(activeCard.id, true)
+                                    viewModel.suppressNextBackgroundLock()
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
                                 onUploadBackClick = {
                                     photoTarget = Pair(activeCard.id, false)
+                                    viewModel.suppressNextBackgroundLock()
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )

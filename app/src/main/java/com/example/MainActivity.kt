@@ -29,7 +29,11 @@ import com.example.ui.components.FullScreenImageViewer
 import com.example.ui.screens.DocumentDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PersonalCardsScreen
+import com.example.ui.screens.PinLockScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SetupScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.viewmodel.AuthLockState
 import com.example.ui.viewmodel.DocumentViewModel
 import com.example.widget.CurrencyRateWorker
 
@@ -40,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Ensure the 3-hour periodic currency widget sync is scheduled
+        // Ensure the 3-hour periodic currency widget sync is scheduled and warm up cache
         CurrencyRateWorker.schedulePeriodicWork(applicationContext)
         setContent {
             MyApplicationTheme {
@@ -48,21 +52,33 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigation(viewModel = viewModel)
+                    VaultRootScreen(viewModel = viewModel)
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppBackgrounded(isChangingConfigurations)
     }
 }
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_DETAIL = "detail/{docTypeName}"
 private const val ROUTE_PERSONAL_CARDS = "personal_cards"
+private const val ROUTE_SETTINGS = "settings"
 
 @Composable
-fun AppNavigation(viewModel: DocumentViewModel) {
-    val navController = rememberNavController()
-    val fullScreenTarget by viewModel.fullScreenTarget.collectAsState()
+fun VaultRootScreen(viewModel: DocumentViewModel) {
+    val authLockState by viewModel.authLockState.collectAsState()
+    val userProfile by viewModel.userProfile.collectAsState()
+    val pinErrorMessage by viewModel.pinErrorMessage.collectAsState()
     val feedbackMessage by viewModel.userFeedback.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -72,6 +88,46 @@ fun AppNavigation(viewModel: DocumentViewModel) {
             viewModel.clearFeedback()
         }
     }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (val lockState = authLockState) {
+            is AuthLockState.SetupRequired -> {
+                SetupScreen(
+                    resetMessage = lockState.resetMessage,
+                    onCompleteSetup = { profileName, pin, confirmPin ->
+                        viewModel.completeInitialSetup(profileName, pin, confirmPin)
+                    }
+                )
+            }
+
+            is AuthLockState.Locked -> {
+                PinLockScreen(
+                    userName = userProfile.name,
+                    lockStatus = lockState.lockStatus,
+                    pinErrorMessage = pinErrorMessage,
+                    onSubmitPin = { pin -> viewModel.submitPinAttempt(pin) },
+                    onLockoutExpired = { viewModel.refreshLockStatusAfterTimer() }
+                )
+            }
+
+            is AuthLockState.Unlocked -> {
+                AppNavigation(viewModel = viewModel)
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+        )
+    }
+}
+
+@Composable
+fun AppNavigation(viewModel: DocumentViewModel) {
+    val navController = rememberNavController()
+    val fullScreenTarget by viewModel.fullScreenTarget.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(navController = navController, startDestination = ROUTE_HOME) {
@@ -84,6 +140,9 @@ fun AppNavigation(viewModel: DocumentViewModel) {
                     },
                     onNavigateToPersonalCards = {
                         navController.navigate(ROUTE_PERSONAL_CARDS)
+                    },
+                    onNavigateToSettings = {
+                        navController.navigate(ROUTE_SETTINGS)
                     }
                 )
             }
@@ -112,14 +171,14 @@ fun AppNavigation(viewModel: DocumentViewModel) {
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
-        }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-        )
+            composable(ROUTE_SETTINGS) {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+        }
 
         // Full screen zoomable image preview modal
         fullScreenTarget?.let { target ->

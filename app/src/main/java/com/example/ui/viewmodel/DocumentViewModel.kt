@@ -10,18 +10,33 @@ import com.example.data.model.FullScreenPreviewTarget
 import com.example.data.model.PersonalCard
 import com.example.data.model.UserProfile
 import com.example.data.repository.DocumentRepository
+import com.example.data.security.ChangePinResult
+import com.example.data.security.LockStatus
+import com.example.data.security.PinSecurityManager
+import com.example.data.security.PinVerifyResult
 import com.example.data.storage.ImageStorageManager
+import com.example.widget.CurrencyClockWidgetProvider
+import com.example.widget.SarToBdtRateFetcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface AuthLockState {
+    data class SetupRequired(val resetMessage: String? = null) : AuthLockState
+    data class Locked(val lockStatus: LockStatus) : AuthLockState
+    data object Unlocked : AuthLockState
+}
 
 class DocumentViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = DocumentRepository(application)
     private val storageManager = ImageStorageManager(application)
+    private val securityManager = PinSecurityManager(application)
 
     val userProfile: StateFlow<UserProfile> = repository.userProfile
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile())
@@ -32,11 +47,167 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     val personalCards: StateFlow<List<PersonalCard>> = repository.personalCards
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _authLockState = MutableStateFlow<AuthLockState>(determineInitialAuthState())
+    val authLockState: StateFlow<AuthLockState> = _authLockState.asStateFlow()
+
+    private val _pinErrorMessage = MutableStateFlow<String?>(null)
+    val pinErrorMessage: StateFlow<String?> = _pinErrorMessage.asStateFlow()
+
     private val _fullScreenTarget = MutableStateFlow<FullScreenPreviewTarget?>(null)
     val fullScreenTarget: StateFlow<FullScreenPreviewTarget?> = _fullScreenTarget.asStateFlow()
 
     private val _userFeedback = MutableStateFlow<String?>(null)
     val userFeedback: StateFlow<String?> = _userFeedback.asStateFlow()
+
+    private val _widgetRateText = MutableStateFlow(
+        SarToBdtRateFetcher.formatRateText(SarToBdtRateFetcher.getCachedRate(application))
+    )
+    val widgetRateText: StateFlow<String> = _widgetRateText.asStateFlow()
+
+    private val _isRefreshingWidget = MutableStateFlow(false)
+    val isRefreshingWidget: StateFlow<Boolean> = _isRefreshingWidget.asStateFlow()
+
+    private var ignoreNextBackgroundLock = false
+
+    init {
+        refreshWidgetRate(silent = true)
+    }
+
+    private fun determineInitialAuthState(): AuthLockState {
+        return if (securityManager.isSetupComplete()) {
+            AuthLockState.Locked(securityManager.getLockStatus())
+        } else {
+            AuthLockState.SetupRequired(resetMessage = null)
+        }
+    }
+
+    fun suppressNextBackgroundLock() {
+        ignoreNextBackgroundLock = true
+    }
+
+    fun onAppForegrounded() {
+        ignoreNextBackgroundLock = false
+        if (_authLockState.value is AuthLockState.Locked) {
+            _authLockState.value = AuthLockState.Locked(securityManager.getLockStatus())
+        }
+    }
+
+    fun onAppBackgrounded(isChangingConfigurations: Boolean) {
+        if (isChangingConfigurations) return
+        if (ignoreNextBackgroundLock) {
+            ignoreNextBackgroundLock = false
+            return
+        }
+        if (securityManager.isSetupComplete() && _authLockState.value is AuthLockState.Unlocked) {
+            _pinErrorMessage.value = null
+            _fullScreenTarget.value = null
+            _authLockState.value = AuthLockState.Locked(securityManager.getLockStatus())
+        }
+    }
+
+    fun completeInitialSetup(profileName: String, pin: String, confirmPin: String): String? {
+        val trimmedName = profileName.trim()
+        if (trimmedName.isEmpty()) {
+            return "Please enter your profile name"
+        }
+        if (!securityManager.isValidSixDigitPin(pin)) {
+            return "PIN must be exactly 6 digits"
+        }
+        if (pin != confirmPin) {
+            return "PIN codes do not match. Please re-enter carefully."
+        }
+
+        repository.saveUserName(trimmedName)
+        securityManager.completeInitialSetup(pin)
+        _pinErrorMessage.value = null
+        _authLockState.value = AuthLockState.Unlocked
+        return null
+    }
+
+    fun submitPinAttempt(pin: String) {
+        if (!securityManager.isValidSixDigitPin(pin)) {
+            _pinErrorMessage.value = "Enter a 6-digit PIN"
+            return
+        }
+
+        when (val result = securityManager.verifyPin(pin)) {
+            is PinVerifyResult.Success -> {
+                _pinErrorMessage.value = null
+                _authLockState.value = AuthLockState.Unlocked
+            }
+
+            is PinVerifyResult.WrongPin -> {
+                val baseMsg = "Incorrect PIN. ${result.attemptsRemaining} attempt(s) remaining."
+                _pinErrorMessage.value = if (result.lockoutCount >= PinSecurityManager.MAX_LOCKOUT_CYCLES) {
+                    "$baseMsg Final warning: failing this cycle resets and clears all data."
+                } else {
+                    baseMsg
+                }
+                _authLockState.value = AuthLockState.Locked(securityManager.getLockStatus())
+            }
+
+            is PinVerifyResult.LockedOut -> {
+                _pinErrorMessage.value = null
+                _authLockState.value = AuthLockState.Locked(securityManager.getLockStatus())
+            }
+
+            is PinVerifyResult.WipeRequired -> {
+                performSecurityReset()
+            }
+        }
+    }
+
+    fun refreshLockStatusAfterTimer() {
+        if (securityManager.isSetupComplete()) {
+            _pinErrorMessage.value = null
+            _authLockState.value = AuthLockState.Locked(securityManager.getLockStatus())
+        }
+    }
+
+    private fun performSecurityReset() {
+        viewModelScope.launch {
+            storageManager.clearAllPrivateData()
+            repository.wipeAllUserData()
+            securityManager.clearAllSecurityData()
+            _fullScreenTarget.value = null
+            _pinErrorMessage.value = null
+            _authLockState.value = AuthLockState.SetupRequired(
+                resetMessage = "Too many incorrect PIN attempts. All local data and cache have been cleared. Set up a new profile to start fresh."
+            )
+        }
+    }
+
+    fun changePin(oldPin: String, newPin: String, confirmNewPin: String): String? {
+        return when (securityManager.changePin(oldPin, newPin, confirmNewPin)) {
+            ChangePinResult.Success -> {
+                _userFeedback.value = "6-digit PIN updated successfully"
+                null
+            }
+            ChangePinResult.InvalidOldPin -> "Current (old) PIN is incorrect"
+            ChangePinResult.InvalidNewPinFormat -> "New PIN must be exactly 6 digits"
+            ChangePinResult.PinMismatch -> "New PIN and Confirm PIN do not match"
+        }
+    }
+
+    fun refreshWidgetRate(silent: Boolean = false) {
+        viewModelScope.launch {
+            _isRefreshingWidget.value = true
+            val rate = withContext(Dispatchers.IO) {
+                SarToBdtRateFetcher.fetchLatestRate(getApplication())
+            }
+            val formatted = SarToBdtRateFetcher.formatRateText(rate)
+            _widgetRateText.value = formatted
+            CurrencyClockWidgetProvider.updateAllWidgets(getApplication())
+            _isRefreshingWidget.value = false
+            if (!silent) {
+                _userFeedback.value = if (rate != null) {
+                    "Widget updated: $formatted"
+                } else {
+                    "Unable to reach exchange rate server. Check internet connection."
+                }
+            }
+        }
+    }
 
     fun clearFeedback() {
         _userFeedback.value = null
@@ -52,11 +223,6 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
 
     fun closeFullScreenPreview() {
         _fullScreenTarget.value = null
-    }
-
-    fun updateUserName(name: String) {
-        repository.saveUserName(name)
-        _userFeedback.value = "Name updated"
     }
 
     fun setProfileImage(uri: Uri) {

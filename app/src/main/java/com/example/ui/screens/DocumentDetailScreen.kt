@@ -293,6 +293,7 @@ fun DocumentDetailScreen(
                     viewModel.openFullScreenPreview("${docType.title} - Front Side", path)
                 },
                 onUploadClick = {
+                    viewModel.suppressNextBackgroundLock()
                     frontPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
@@ -311,6 +312,7 @@ fun DocumentDetailScreen(
                     viewModel.openFullScreenPreview("${docType.title} - Back Side", path)
                 },
                 onUploadClick = {
+                    viewModel.suppressNextBackgroundLock()
                     backPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )

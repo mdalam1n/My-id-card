@@ -94,6 +94,24 @@ class ImageStorageManager(private val context: Context) {
         return File(path).exists()
     }
 
+    suspend fun clearAllPrivateData() = withContext(Dispatchers.IO) {
+        try {
+            listOf(profileDir, documentsDir, cardsDir).forEach { dir ->
+                if (dir.exists()) {
+                    dir.deleteRecursively()
+                }
+                dir.mkdirs()
+            }
+            context.cacheDir?.let { cache ->
+                cache.listFiles()?.forEach { child ->
+                    child.deleteRecursively()
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     /**
      * Reads the image from the given Uri, respects EXIF orientation, downsamples
      * safely if massive to prevent OutOfMemory errors, and writes to private internal storage.

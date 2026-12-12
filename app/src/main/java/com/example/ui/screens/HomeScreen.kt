@@ -37,8 +37,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,15 +90,14 @@ import java.io.File
 fun HomeScreen(
     viewModel: DocumentViewModel,
     onNavigateToDocument: (DocType) -> Unit,
-    onNavigateToPersonalCards: () -> Unit
+    onNavigateToPersonalCards: () -> Unit,
+    onNavigateToSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val userProfile by viewModel.userProfile.collectAsState()
     val documentsMap by viewModel.documents.collectAsState()
     val personalCards by viewModel.personalCards.collectAsState()
 
-    var isEditingName by remember { mutableStateOf(false) }
-    var nameInput by remember(userProfile.name) { mutableStateOf(userProfile.name) }
     var showExitDialog by remember { mutableStateOf(false) }
 
     // Avatar Photo Picker
@@ -139,7 +140,7 @@ fun HomeScreen(
                     Surface(
                         color = VaultEmerald.copy(alpha = 0.15f),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.padding(end = 12.dp)
+                        modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -160,6 +161,16 @@ fun HomeScreen(
                             )
                         }
                     }
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.testTag("top_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -174,27 +185,13 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. TOP SECTION: Profile Picture and Name
+            // 1. TOP SECTION: Profile Picture and Read-Only Name
             item {
                 UserProfileHeaderCard(
                     userName = userProfile.name,
                     profileImagePath = userProfile.profileImagePath,
-                    isEditingName = isEditingName,
-                    nameInput = nameInput,
-                    onNameInputChange = { nameInput = it },
-                    onStartEditName = {
-                        nameInput = userProfile.name
-                        isEditingName = true
-                    },
-                    onSaveName = {
-                        viewModel.updateUserName(nameInput)
-                        isEditingName = false
-                    },
-                    onCancelEditName = {
-                        nameInput = userProfile.name
-                        isEditingName = false
-                    },
                     onPickAvatar = {
+                        viewModel.suppressNextBackgroundLock()
                         avatarPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
@@ -289,6 +286,20 @@ fun HomeScreen(
                     badgeColor = MaterialTheme.colorScheme.primary,
                     testTag = "menu_personal_cards_button",
                     onClick = onNavigateToPersonalCards
+                )
+            }
+
+            // f) Settings (Change PIN & Widget Controls)
+            item {
+                MenuOptionCard(
+                    title = "Settings",
+                    subtitle = "Change 6-digit PIN & 4x2 widget settings",
+                    icon = Icons.Default.Settings,
+                    statusText = "PIN Security",
+                    isComplete = true,
+                    badgeColor = MaterialTheme.colorScheme.secondary,
+                    testTag = "menu_settings_button",
+                    onClick = onNavigateToSettings
                 )
             }
 
@@ -420,12 +431,6 @@ fun HomeScreen(
 fun UserProfileHeaderCard(
     userName: String,
     profileImagePath: String?,
-    isEditingName: Boolean,
-    nameInput: String,
-    onNameInputChange: (String) -> Unit,
-    onStartEditName: () -> Unit,
-    onSaveName: () -> Unit,
-    onCancelEditName: () -> Unit,
     onPickAvatar: () -> Unit,
     onRemoveAvatar: () -> Unit
 ) {
@@ -543,67 +548,27 @@ fun UserProfileHeaderCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // User Name: Display or Edit field
-            if (isEditingName) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = onNameInputChange,
-                        label = { Text("Your Name") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("user_name_input_field"),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(
-                        onClick = onSaveName,
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                            .size(44.dp)
-                            .testTag("save_name_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Save Name",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onStartEditName() }
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .testTag("user_name_display_row")
-                ) {
-                    Text(
-                        text = userName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit Name",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            // User Name: Read-only display (cannot be changed after setup)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("user_name_display_row")
+            ) {
+                Text(
+                    text = userName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "Profile Name Locked",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

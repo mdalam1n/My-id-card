@@ -206,6 +206,13 @@ class DocumentRepository(private val context: Context) {
         return cardToDelete
     }
 
+    fun wipeAllUserData() {
+        prefs.edit().clear().commit()
+        _userProfile.value = loadUserProfile()
+        _documents.value = loadDocuments()
+        _personalCards.value = emptyList()
+    }
+
     private fun saveCardsList(cards: List<PersonalCard>) {
         val jsonArray = JSONArray()
         for (card in cards) {

@@ -86,6 +86,10 @@ class ExampleUnitTest {
         val parsed = SarToBdtRateFetcher.parseGoogleFinanceHtml(sampleHtml)
         assertEquals(32.6815, parsed!!, 0.0001)
 
+        val divHtml = """<div class="YMlKec fxKbKc">32.75</div>"""
+        val divParsed = SarToBdtRateFetcher.parseGoogleFinanceHtml(divHtml)
+        assertEquals(32.75, divParsed!!, 0.0001)
+
         val invalidHtml = """<div data-last-price="0.01"></div>"""
         assertNull(SarToBdtRateFetcher.parseGoogleFinanceHtml(invalidHtml))
     }

@@ -9,13 +9,18 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class CurrencyClockWidgetProvider : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        CurrencyRateWorker.schedulePeriodicWork(context)
-        CurrencyRateWorker.triggerImmediateFetch(context)
+        val appContext = context.applicationContext
+        CurrencyRateWorker.schedulePeriodicWork(appContext)
+        fetchImmediatelyAsync(appContext)
     }
 
     override fun onUpdate(
@@ -24,25 +29,41 @@ class CurrencyClockWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        CurrencyRateWorker.schedulePeriodicWork(context)
+        val appContext = context.applicationContext
+        CurrencyRateWorker.schedulePeriodicWork(appContext)
 
         for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId)
+            updateAppWidget(appContext, appWidgetManager, appWidgetId)
         }
 
-        if (SarToBdtRateFetcher.getCachedRate(context) == null ||
-            SarToBdtRateFetcher.isCacheStale(context)
+        if (SarToBdtRateFetcher.getCachedRate(appContext) == null ||
+            SarToBdtRateFetcher.isCacheStale(appContext)
         ) {
-            CurrencyRateWorker.triggerImmediateFetch(context)
+            fetchImmediatelyAsync(appContext)
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_RATE) {
-            CurrencyRateWorker.schedulePeriodicWork(context)
-            CurrencyRateWorker.triggerImmediateFetch(context)
+            val appContext = context.applicationContext
+            CurrencyRateWorker.schedulePeriodicWork(appContext)
+            fetchImmediatelyAsync(appContext)
         }
+    }
+
+    private fun fetchImmediatelyAsync(context: Context) {
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                SarToBdtRateFetcher.fetchLatestRate(context)
+                updateAllWidgets(context)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+        // Also queue WorkManager fallback in case network wakes up slightly later
+        CurrencyRateWorker.triggerImmediateFetch(context)
     }
 
     companion object {
@@ -69,10 +90,12 @@ class CurrencyClockWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_currency_text, formattedRate)
 
             // Tap left side (Digital Clock) to open the app
-            val openAppIntent = Intent(context, MainActivity::class.java)
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
             val openAppPendingIntent = PendingIntent.getActivity(
                 context,
-                appWidgetId,
+                appWidgetId * 2,
                 openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -84,7 +107,7 @@ class CurrencyClockWidgetProvider : AppWidgetProvider() {
             }
             val refreshPendingIntent = PendingIntent.getBroadcast(
                 context,
-                appWidgetId,
+                appWidgetId * 2 + 1,
                 refreshIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
