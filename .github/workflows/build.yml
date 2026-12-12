@@ -39,21 +39,18 @@ jobs:
           yes | sdkmanager --licenses || true
           sdkmanager --update
 
-      # --- এখান থেকে নতুন কোড শুরু ---
       - name: Decode Keystore from Secret
         run: |
-          if [ -d "android/app" ]; then
-            TARGET_DIR="android/app"
-          else
-            mkdir -p app
-            TARGET_DIR="app"
-          fi
-          echo "TARGET_DIR=$TARGET_DIR" >> $GITHUB_ENV
-          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > "$TARGET_DIR/release-key.jks"
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
+          ls -lh my-upload-key.jks
 
       - name: Configure Release Signing in build.gradle
         run: |
-          GRADLE_FILE="$TARGET_DIR/build.gradle"
+          GRADLE_FILE="app/build.gradle"
+          if [ ! -f "$GRADLE_FILE" ] && [ -f "android/app/build.gradle" ]; then
+            GRADLE_FILE="android/app/build.gradle"
+          fi
+
           if [ -f "$GRADLE_FILE" ]; then
             python3 -c '
             import os, re
@@ -62,10 +59,13 @@ jobs:
             with open(path, "r") as f:
                 content = f.read()
 
+            content = re.sub(r"storeFile\s+file\([^)]*\)", r"storeFile rootProject.file(\"my-upload-key.jks\")", content)
+            content = re.sub(r"storeFile\s+=?\s*file\([^)]*\)", r"storeFile = rootProject.file(\"my-upload-key.jks\")", content)
+
             signing_block = """
           signingConfigs {
               release {
-                  storeFile file("release-key.jks")
+                  storeFile rootProject.file("my-upload-key.jks")
                   storePassword System.getenv("KEYSTORE_PASSWORD")
                   keyAlias System.getenv("KEY_ALIAS")
                   keyPassword System.getenv("KEY_PASSWORD")
@@ -105,13 +105,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      # --- নতুন কোড শেষ ---
 
       - name: Generate Gradle Wrapper
         run: gradle wrapper
 
       - name: Build Signed Release APK
-        run: ./gradlew clean assembleRelease --no-daemon
+        run: ./gradlew clean assembleRelease --no-daemon --no-configuration-cache
 
       - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
