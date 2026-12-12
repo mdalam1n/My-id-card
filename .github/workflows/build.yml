@@ -51,9 +51,9 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PW: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KTS_FILE="app/build.gradle.kts"
+          export KTS_FILE="app/build.gradle.kts"
           if [ ! -f "$KTS_FILE" ] && [ -f "android/app/build.gradle.kts" ]; then
-            KTS_FILE="android/app/build.gradle.kts"
+            export KTS_FILE="android/app/build.gradle.kts"
           fi
 
           if [ -f "$KTS_FILE" ]; then
