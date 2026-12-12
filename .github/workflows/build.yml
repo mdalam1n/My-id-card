@@ -45,11 +45,11 @@ jobs:
           echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
           ls -lh my-upload-key.jks
 
-      - name: Configure Release Signing in build.gradle
+      - name: Configure Release Signing
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_PW: ${{ secrets.KEY_PASSWORD }}
         run: |
           GRADLE_FILE="app/build.gradle"
           if [ ! -f "$GRADLE_FILE" ] && [ -f "android/app/build.gradle" ]; then
@@ -57,73 +57,14 @@ jobs:
           fi
 
           if [ -f "$GRADLE_FILE" ]; then
-            python3 - << 'EOF'
-          import os, re
-
-          path = os.environ.get("GRADLE_FILE", "app/build.gradle")
-          store_pw = os.environ.get("KEYSTORE_PASSWORD", "")
-          key_alias = os.environ.get("KEY_ALIAS", "")
-          key_pw = os.environ.get("KEY_PASSWORD", "")
-
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-
-          content = re.sub(
-              r"storeFile\s+=?\s*file\([^)]*\)",
-              'storeFile rootProject.file("my-upload-key.jks")',
-              content,
-          )
-
-          signing_block = (
-              "signingConfigs {\n"
-              "        release {\n"
-              '            storeFile rootProject.file("my-upload-key.jks")\n'
-              f'            storePassword "{store_pw}"\n'
-              f'            keyAlias "{key_alias}"\n'
-              f'            keyPassword "{key_pw}"\n'
-              "        }\n"
-              "    }"
-          )
-
-          if re.search(r"signingConfigs\s*\{", content):
-              content = re.sub(
-                  r"signingConfigs\s*\{.*?\n\s*\}",
-                  signing_block,
-                  content,
-                  count=1,
-                  flags=re.DOTALL,
-              )
-          else:
-              content = re.sub(
-                  r"(buildTypes\s*\{)",
-                  signing_block + r"\n\n    \1",
-                  content,
-                  count=1,
-              )
-
-          if re.search(r"release\s*\{", content):
-              content = re.sub(
-                  r"(release\s*\{)",
-                  r"\1\n            signingConfig signingConfigs.release",
-                  content,
-                  count=1,
-              )
-          else:
-              content = re.sub(
-                  r"(buildTypes\s*\{)",
-                  r"""\1
-        release {
-            signingConfig signingConfigs.release
-            minifyEnabled false
-            shrinkResources false
-        }""",
-                  content,
-                  count=1,
-              )
-
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(content)
-          EOF
+            sed -i "s|storeFile[[:space:]]*=[[:space:]]*file([^)]*)|storeFile = rootProject.file('my-upload-key.jks')|g" "$GRADLE_FILE"
+            sed -i "s|storeFile[[:space:]]*file([^)]*)|storeFile rootProject.file('my-upload-key.jks')|g" "$GRADLE_FILE"
+            sed -i "s|storePassword[[:space:]]*=[[:space:]]*[^[:space:]]*|storePassword = \"$STORE_PW\"|g" "$GRADLE_FILE"
+            sed -i "s|storePassword[[:space:]]*[^[:space:]]*|storePassword \"$STORE_PW\"|g" "$GRADLE_FILE"
+            sed -i "s|keyAlias[[:space:]]*=[[:space:]]*[^[:space:]]*|keyAlias = \"$KEY_ALIAS\"|g" "$GRADLE_FILE"
+            sed -i "s|keyAlias[[:space:]]*[^[:space:]]*|keyAlias \"$KEY_ALIAS\"|g" "$GRADLE_FILE"
+            sed -i "s|keyPassword[[:space:]]*=[[:space:]]*[^[:space:]]*|keyPassword = \"$KEY_PW\"|g" "$GRADLE_FILE"
+            sed -i "s|keyPassword[[:space:]]*[^[:space:]]*|keyPassword \"$KEY_PW\"|g" "$GRADLE_FILE"
           fi
 
       - name: Generate Gradle Wrapper
