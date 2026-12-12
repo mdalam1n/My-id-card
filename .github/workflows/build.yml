@@ -56,43 +56,54 @@ jobs:
             import os, re
 
             path = os.environ["GRADLE_FILE"]
+            store_pw = os.environ.get("KEYSTORE_PASSWORD", "")
+            key_alias = os.environ.get("KEY_ALIAS", "")
+            key_pw = os.environ.get("KEY_PASSWORD", "")
+
             with open(path, "r") as f:
                 content = f.read()
 
-            content = re.sub(r"storeFile\s+file\([^)]*\)", r"storeFile rootProject.file(\"my-upload-key.jks\")", content)
-            content = re.sub(r"storeFile\s+=?\s*file\([^)]*\)", r"storeFile = rootProject.file(\"my-upload-key.jks\")", content)
+            signing_block = f"""signingConfigs {{
+        release {{
+            storeFile rootProject.file("my-upload-key.jks")
+            storePassword "{store_pw}"
+            keyAlias "{key_alias}"
+            keyPassword "{key_pw}"
+        }}
+    }}"""
 
-            signing_block = """
-          signingConfigs {
-              release {
-                  storeFile rootProject.file("my-upload-key.jks")
-                  storePassword System.getenv("KEYSTORE_PASSWORD")
-                  keyAlias System.getenv("KEY_ALIAS")
-                  keyPassword System.getenv("KEY_PASSWORD")
-              }
-          }
-          """
+            if re.search(r"signingConfigs\s*\{", content):
+                content = re.sub(
+                    r"signingConfigs\s*\{.*?\n\s*\}",
+                    signing_block,
+                    content,
+                    count=1,
+                    flags=re.DOTALL
+                )
+            else:
+                content = re.sub(
+                    r"(buildTypes\s*\{)",
+                    signing_block + r"\n\n    \1",
+                    content,
+                    count=1
+                )
 
-            if "signingConfigs {" not in content:
-                content = re.sub(r"(buildTypes\s*\{)", signing_block + r"\n    \1", content, count=1)
-
-            if "release {" in content:
-                if "signingConfig signingConfigs.release" not in content:
-                    content = re.sub(
-                        r"(release\s*\{)",
-                        r"\1\n            signingConfig signingConfigs.release",
-                        content,
-                        count=1
-                    )
+            if re.search(r"release\s*\{", content):
+                content = re.sub(
+                    r"(release\s*\{)",
+                    r"\1\n            signingConfig signingConfigs.release",
+                    content,
+                    count=1
+                )
             else:
                 content = re.sub(
                     r"(buildTypes\s*\{)",
                     r"""\1
-              release {
-                  signingConfig signingConfigs.release
-                  minifyEnabled false
-                  shrinkResources false
-              }""",
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }""",
                     content,
                     count=1
                 )
@@ -117,6 +128,6 @@ jobs:
         with:
           name: app-release-signed
           path: |
-            android/app/build/outputs/apk/release/*release*.apk
-            app/build/outputs/apk/release/*release*.apk
+            android/app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: ignore
