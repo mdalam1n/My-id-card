@@ -1,4 +1,4 @@
-name: Build Signed APK
+name: Build Signed APK & Release
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
           echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
           ls -lh my-upload-key.jks
 
-      - name: Configure Release Signing
+      - name: Fix Release Signing in build.gradle
         env:
           STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -57,14 +57,53 @@ jobs:
           fi
 
           if [ -f "$GRADLE_FILE" ]; then
-            sed -i "s|storeFile[[:space:]]*=[[:space:]]*file([^)]*)|storeFile = rootProject.file('my-upload-key.jks')|g" "$GRADLE_FILE"
-            sed -i "s|storeFile[[:space:]]*file([^)]*)|storeFile rootProject.file('my-upload-key.jks')|g" "$GRADLE_FILE"
-            sed -i "s|storePassword[[:space:]]*=[[:space:]]*[^[:space:]]*|storePassword = \"$STORE_PW\"|g" "$GRADLE_FILE"
-            sed -i "s|storePassword[[:space:]]*[^[:space:]]*|storePassword \"$STORE_PW\"|g" "$GRADLE_FILE"
-            sed -i "s|keyAlias[[:space:]]*=[[:space:]]*[^[:space:]]*|keyAlias = \"$KEY_ALIAS\"|g" "$GRADLE_FILE"
-            sed -i "s|keyAlias[[:space:]]*[^[:space:]]*|keyAlias \"$KEY_ALIAS\"|g" "$GRADLE_FILE"
-            sed -i "s|keyPassword[[:space:]]*=[[:space:]]*[^[:space:]]*|keyPassword = \"$KEY_PW\"|g" "$GRADLE_FILE"
-            sed -i "s|keyPassword[[:space:]]*[^[:space:]]*|keyPassword \"$KEY_PW\"|g" "$GRADLE_FILE"
+            cat << 'EOF' > fix_signing.py
+          import os, re
+
+          path = os.environ["GRADLE_FILE"]
+          store_pw = os.environ["STORE_PW"]
+          key_alias = os.environ["KEY_ALIAS"]
+          key_pw = os.environ["KEY_PW"]
+
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          new_signing = (
+              "signingConfigs {\n"
+              "        release {\n"
+              '            storeFile rootProject.file("my-upload-key.jks")\n'
+              f'            storePassword "{store_pw}"\n'
+              f'            keyAlias "{key_alias}"\n'
+              f'            keyPassword "{key_pw}"\n'
+              "        }\n"
+              "    }"
+          )
+
+          if "signingConfigs {" in text:
+              start = text.index("signingConfigs {")
+              depth = 0
+              end = start
+              for i in range(start, len(text)):
+                  if text[i] == "{":
+                      depth += 1
+                  elif text[i] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          end = i + 1
+                          break
+              text = text[:start] + new_signing + text[end:]
+          elif "buildTypes {" in text:
+              text = text.replace("buildTypes {", new_signing + "\n\n    buildTypes {", 1)
+
+          text = re.sub(r"signingConfig\s+signingConfigs\.\w+", "signingConfig signingConfigs.release", text)
+          if "release {" in text and "signingConfig signingConfigs.release" not in text:
+              text = text.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(text)
+          EOF
+            sed -i 's/^          //' fix_signing.py
+            GRADLE_FILE="$GRADLE_FILE" python3 fix_signing.py
           fi
 
       - name: Generate Gradle Wrapper
@@ -73,11 +112,20 @@ jobs:
       - name: Build Signed Release APK
         run: ./gradlew clean assembleRelease --no-daemon --no-configuration-cache
 
-      - name: Upload Signed APK Artifact
-        uses: actions/upload-artifact@v4
+      - name: Prepare APK for Release
+        run: |
+          APK_PATH=$(find app android -name "*release*.apk" 2>/dev/null | head -n 1)
+          echo "Found APK: $APK_PATH"
+          cp "$APK_PATH" My-Personal-Document-Release.apk
+
+      - name: Upload to Another Repo Releases
+        if: env.RELEASE_REPO_TOKEN != '' || secrets.RELEASE_REPO_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         with:
-          name: app-release-signed
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/release/*.apk
-          if-no-files-found: ignore
+          repository: mdalam1n/YOUR-OTHER-REPO-NAME
+          tag_name: v${{ github.run_number }}
+          name: Release Build #${{ github.run_number }}
+          files: My-Personal-Document-Release.apk
+          make_latest: true
