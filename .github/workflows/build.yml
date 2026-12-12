@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Signed APK
 
 on:
   push:
@@ -39,14 +39,80 @@ jobs:
           yes | sdkmanager --licenses || true
           sdkmanager --update
 
+      - name: Decode Keystore from Secret
+        run: |
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 --decode > android/app/release-key.jks
+
+      - name: Configure Release Signing in build.gradle
+        run: |
+          GRADLE_FILE="android/app/build.gradle"
+          if [ ! -f "$GRADLE_FILE" ]; then
+            GRADLE_FILE="app/build.gradle"
+            mv android/app/release-key.jks app/release-key.jks
+          fi
+
+          python3 -c '
+          import os, re
+
+          path = os.environ["GRADLE_FILE"]
+          with open(path, "r") as f:
+              content = f.read()
+
+          signing_block = """
+          signingConfigs {
+              release {
+                  storeFile file("release-key.jks")
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEY_ALIAS")
+                  keyPassword System.getenv("KEY_PASSWORD")
+              }
+          }
+          """
+
+          if "signingConfigs {" not in content:
+              content = re.sub(r"(buildTypes\s*\{)", signing_block + r"\n    \1", content, count=1)
+
+          if "release {" in content:
+              if "signingConfig signingConfigs.release" not in content:
+                  content = re.sub(
+                      r"(release\s*\{)",
+                      r"\1\n            signingConfig signingConfigs.release",
+                      content,
+                      count=1
+                  )
+          else:
+              content = re.sub(
+                  r"(buildTypes\s*\{)",
+                  r"""\1
+              release {
+                  signingConfig signingConfigs.release
+                  minifyEnabled false
+                  shrinkResources false
+              }""",
+                  content,
+                  count=1
+              )
+
+          with open(path, "w") as f:
+              f.write(content)
+          '
+        env:
+          GRADLE_FILE: android/app/build.gradle
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
       - name: Generate Gradle Wrapper
         run: gradle wrapper
 
-      - name: Build Debug APK
-        run: ./gradlew clean assembleDebug --no-daemon
+      - name: Build Signed Release APK
+        run: ./gradlew clean assembleRelease --no-daemon
 
-      - name: Upload APK Artifact
+      - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release-signed
+          path: |
+            android/app/build/outputs/apk/release/*release*.apk
+            app/build/outputs/apk/release/*release*.apk
+          if-no-files-found: ignore
