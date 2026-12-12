@@ -1,64 +1,26 @@
-name: Build Signed APK
-
-on:
-  push:
-    branches: [ "main" ]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Install Android SDK Command Line Tools
-        run: |
-          mkdir -p $HOME/android/sdk/cmdline-tools/latest
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O sdk.zip
-          unzip -q sdk.zip -d $HOME/android/sdk/cmdline-tools
-          rm -rf $HOME/android/sdk/cmdline-tools/latest/*
-          mv $HOME/android/sdk/cmdline-tools/cmdline-tools/* $HOME/android/sdk/cmdline-tools/latest/
-          rm sdk.zip
-
-      - name: Set Environment Variables
-        run: |
-          echo "ANDROID_HOME=$HOME/android/sdk" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$HOME/android/sdk" >> $GITHUB_ENV
-          echo "$HOME/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$HOME/android/sdk/platform-tools" >> $GITHUB_PATH
-
-      - name: Accept SDK Licenses
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --update
-
       - name: Decode Keystore from Secret
         run: |
-          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 --decode > android/app/release-key.jks
+          if [ -d "android/app" ]; then
+            TARGET_DIR="android/app"
+          else
+            mkdir -p app
+            TARGET_DIR="app"
+          fi
+          echo "TARGET_DIR=$TARGET_DIR" >> $GITHUB_ENV
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > "$TARGET_DIR/release-key.jks"
 
       - name: Configure Release Signing in build.gradle
         run: |
-          GRADLE_FILE="android/app/build.gradle"
-          if [ ! -f "$GRADLE_FILE" ]; then
-            GRADLE_FILE="app/build.gradle"
-            mv android/app/release-key.jks app/release-key.jks
-          fi
+          GRADLE_FILE="$TARGET_DIR/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            python3 -c '
+            import os, re
 
-          python3 -c '
-          import os, re
+            path = os.environ["GRADLE_FILE"]
+            with open(path, "r") as f:
+                content = f.read()
 
-          path = os.environ["GRADLE_FILE"]
-          with open(path, "r") as f:
-              content = f.read()
-
-          signing_block = """
+            signing_block = """
           signingConfigs {
               release {
                   storeFile file("release-key.jks")
@@ -69,50 +31,35 @@ jobs:
           }
           """
 
-          if "signingConfigs {" not in content:
-              content = re.sub(r"(buildTypes\s*\{)", signing_block + r"\n    \1", content, count=1)
+            if "signingConfigs {" not in content:
+                content = re.sub(r"(buildTypes\s*\{)", signing_block + r"\n    \1", content, count=1)
 
-          if "release {" in content:
-              if "signingConfig signingConfigs.release" not in content:
-                  content = re.sub(
-                      r"(release\s*\{)",
-                      r"\1\n            signingConfig signingConfigs.release",
-                      content,
-                      count=1
-                  )
-          else:
-              content = re.sub(
-                  r"(buildTypes\s*\{)",
-                  r"""\1
+            if "release {" in content:
+                if "signingConfig signingConfigs.release" not in content:
+                    content = re.sub(
+                        r"(release\s*\{)",
+                        r"\1\n            signingConfig signingConfigs.release",
+                        content,
+                        count=1
+                    )
+            else:
+                content = re.sub(
+                    r"(buildTypes\s*\{)",
+                    r"""\1
               release {
                   signingConfig signingConfigs.release
                   minifyEnabled false
                   shrinkResources false
               }""",
-                  content,
-                  count=1
-              )
+                    content,
+                    count=1
+                )
 
-          with open(path, "w") as f:
-              f.write(content)
-          '
+            with open(path, "w") as f:
+                f.write(content)
+            '
+          fi
         env:
-          GRADLE_FILE: android/app/build.gradle
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-
-      - name: Generate Gradle Wrapper
-        run: gradle wrapper
-
-      - name: Build Signed Release APK
-        run: ./gradlew clean assembleRelease --no-daemon
-
-      - name: Upload Signed APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-release-signed
-          path: |
-            android/app/build/outputs/apk/release/*release*.apk
-            app/build/outputs/apk/release/*release*.apk
-          if-no-files-found: ignore
