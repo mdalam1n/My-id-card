@@ -42,25 +42,25 @@ jobs:
 
       - name: Decode Keystore from Secret
         run: |
-          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
-          ls -lh my-upload-key.jks
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '\n\r ' | base64 --decode > keystore.jks
+          ls -lh keystore.jks
 
-      - name: Fix Release Signing in build.gradle
+      - name: Configure Release Signing for Kotlin DSL
         env:
           STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PW: ${{ secrets.KEY_PASSWORD }}
         run: |
-          GRADLE_FILE="app/build.gradle"
-          if [ ! -f "$GRADLE_FILE" ] && [ -f "android/app/build.gradle" ]; then
-            GRADLE_FILE="android/app/build.gradle"
+          KTS_FILE="app/build.gradle.kts"
+          if [ ! -f "$KTS_FILE" ] && [ -f "android/app/build.gradle.kts" ]; then
+            KTS_FILE="android/app/build.gradle.kts"
           fi
 
-          if [ -f "$GRADLE_FILE" ]; then
-            cat << 'EOF' > fix_signing.py
+          if [ -f "$KTS_FILE" ]; then
+            python3 -c '
           import os, re
 
-          path = os.environ["GRADLE_FILE"]
+          path = os.environ["KTS_FILE"]
           store_pw = os.environ["STORE_PW"]
           key_alias = os.environ["KEY_ALIAS"]
           key_pw = os.environ["KEY_PW"]
@@ -68,16 +68,14 @@ jobs:
           with open(path, "r", encoding="utf-8") as f:
               text = f.read()
 
-          new_signing = (
-              "signingConfigs {\n"
-              "        release {\n"
-              '            storeFile rootProject.file("my-upload-key.jks")\n'
-              f'            storePassword "{store_pw}"\n'
-              f'            keyAlias "{key_alias}"\n'
-              f'            keyPassword "{key_pw}"\n'
-              "        }\n"
-              "    }"
-          )
+          signing_kts = f"""signingConfigs {{
+              create("release") {{
+                  storeFile = rootProject.file("keystore.jks")
+                  storePassword = "{store_pw}"
+                  keyAlias = "{key_alias}"
+                  keyPassword = "{key_pw}"
+              }}
+          }}"""
 
           if "signingConfigs {" in text:
               start = text.index("signingConfigs {")
@@ -91,19 +89,39 @@ jobs:
                       if depth == 0:
                           end = i + 1
                           break
-              text = text[:start] + new_signing + text[end:]
+              text = text[:start] + signing_kts + text[end:]
           elif "buildTypes {" in text:
-              text = text.replace("buildTypes {", new_signing + "\n\n    buildTypes {", 1)
+              text = text.replace("buildTypes {", signing_kts + "\n\n    buildTypes {", 1)
 
-          text = re.sub(r"signingConfig\s+signingConfigs\.\w+", "signingConfig signingConfigs.release", text)
-          if "release {" in text and "signingConfig signingConfigs.release" not in text:
-              text = text.replace("release {", "release {\n            signingConfig signingConfigs.release", 1)
+          text = re.sub(
+              r"signingConfig\s*=\s*signingConfigs\.(getByName\()?\"?release\"?\)?",
+              "signingConfig = signingConfigs.getByName(\"release\")",
+              text,
+          )
+          text = re.sub(
+              r"signingConfig\s+signingConfigs\.\w+",
+              "signingConfig = signingConfigs.getByName(\"release\")",
+              text,
+          )
+
+          if "getByName(\"release\")" in text:
+              if "signingConfig = signingConfigs.getByName(\"release\")" not in text:
+                  text = text.replace(
+                      "getByName(\"release\") {",
+                      "getByName(\"release\") {\n                signingConfig = signingConfigs.getByName(\"release\")",
+                      1,
+                  )
+          elif "release {" in text:
+              if "signingConfig = signingConfigs.getByName(\"release\")" not in text:
+                  text = text.replace(
+                      "release {",
+                      "release {\n                signingConfig = signingConfigs.getByName(\"release\")",
+                      1,
+                  )
 
           with open(path, "w", encoding="utf-8") as f:
               f.write(text)
-          EOF
-            sed -i 's/^          //' fix_signing.py
-            GRADLE_FILE="$GRADLE_FILE" python3 fix_signing.py
+          '
           fi
 
       - name: Generate Gradle Wrapper
@@ -116,16 +134,15 @@ jobs:
         run: |
           APK_PATH=$(find app android -name "*release*.apk" 2>/dev/null | head -n 1)
           echo "Found APK: $APK_PATH"
-          cp "$APK_PATH" My-Personal-Document-Release.apk
+          cp "$APK_PATH" MyDoc_new.apk
 
-      - name: Upload to Another Repo Releases
-        if: env.RELEASE_REPO_TOKEN != '' || secrets.RELEASE_REPO_TOKEN != ''
+      - name: Upload to ai-agent-bot Releases
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         with:
-          repository: mdalam1n/YOUR-OTHER-REPO-NAME
+          repository: mdalam1n/ai-agent-bot
           tag_name: v${{ github.run_number }}
           name: Release Build #${{ github.run_number }}
-          files: My-Personal-Document-Release.apk
+          files: MyDoc_new.apk
           make_latest: true
