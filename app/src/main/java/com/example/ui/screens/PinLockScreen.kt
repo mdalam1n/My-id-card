@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.security.LockStatus
 import com.example.data.security.PinSecurityManager
+import com.example.ui.utils.rememberPinHapticFeedback
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -63,6 +64,7 @@ fun PinLockScreen(
     var remainingMs by remember(lockStatus.lockoutEndMs) {
         mutableLongStateOf(lockStatus.remainingLockoutMillis)
     }
+    val haptic = rememberPinHapticFeedback()
 
     val isLockedOut = remainingMs > 0L
 
@@ -83,13 +85,17 @@ fun PinLockScreen(
         }
     }
 
-    // Clear input when an error comes back
+    // Clear input and trigger error haptic when an error comes back
     LaunchedEffect(pinErrorMessage, lockStatus.wrongAttempts, lockStatus.lockoutCount) {
         enteredPin = ""
+        if (pinErrorMessage != null) {
+            haptic.performError()
+        }
     }
 
     fun appendDigit(digit: String) {
         if (isLockedOut || enteredPin.length >= 6) return
+        haptic.performTap()
         val updated = enteredPin + digit
         enteredPin = updated
         if (updated.length == 6) {
@@ -312,7 +318,10 @@ fun PinLockScreen(
                         icon = Icons.Default.Clear,
                         contentDescription = "Clear",
                         enabled = !isLockedOut && enteredPin.isNotEmpty(),
-                        onClick = { enteredPin = "" },
+                        onClick = {
+                            haptic.performTap()
+                            enteredPin = ""
+                        },
                         testTag = "pin_key_clear"
                     )
 
@@ -328,6 +337,7 @@ fun PinLockScreen(
                         enabled = !isLockedOut && enteredPin.isNotEmpty(),
                         onClick = {
                             if (enteredPin.isNotEmpty()) {
+                                haptic.performTap()
                                 enteredPin = enteredPin.dropLast(1)
                             }
                         },

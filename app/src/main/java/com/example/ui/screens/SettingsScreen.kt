@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.utils.rememberPinHapticFeedback
 import com.example.ui.viewmodel.DocumentViewModel
 import com.example.widget.CurrencyClockWidgetProvider
 
@@ -88,6 +89,7 @@ fun SettingsScreen(
     var showNewPin by remember { mutableStateOf(false) }
     var showConfirmPin by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
+    val haptic = rememberPinHapticFeedback()
 
     Scaffold(
         topBar = {
@@ -209,7 +211,9 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = oldPin,
                         onValueChange = {
-                            oldPin = it.filter { ch -> ch.isDigit() }.take(6)
+                            val digits = it.filter { ch -> ch.isDigit() }.take(6)
+                            if (digits != oldPin) haptic.performTap()
+                            oldPin = digits
                             pinError = null
                         },
                         label = { Text("Old 6-Digit PIN") },
@@ -236,7 +240,9 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = {
-                            newPin = it.filter { ch -> ch.isDigit() }.take(6)
+                            val digits = it.filter { ch -> ch.isDigit() }.take(6)
+                            if (digits != newPin) haptic.performTap()
+                            newPin = digits
                             pinError = null
                         },
                         label = { Text("New 6-Digit PIN") },
@@ -263,7 +269,9 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = confirmNewPin,
                         onValueChange = {
-                            confirmNewPin = it.filter { ch -> ch.isDigit() }.take(6)
+                            val digits = it.filter { ch -> ch.isDigit() }.take(6)
+                            if (digits != confirmNewPin) haptic.performTap()
+                            confirmNewPin = digits
                             pinError = null
                         },
                         label = { Text("Confirm New 6-Digit PIN") },
@@ -301,11 +309,13 @@ fun SettingsScreen(
                         onClick = {
                             val resultError = viewModel.changePin(oldPin, newPin, confirmNewPin)
                             if (resultError == null) {
+                                haptic.performTap()
                                 oldPin = ""
                                 newPin = ""
                                 confirmNewPin = ""
                                 pinError = null
                             } else {
+                                haptic.performError()
                                 pinError = resultError
                             }
                         },

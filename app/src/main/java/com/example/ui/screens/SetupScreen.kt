@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.utils.rememberPinHapticFeedback
 
 @Composable
 fun SetupScreen(
@@ -63,6 +64,7 @@ fun SetupScreen(
     var showPin by remember { mutableStateOf(false) }
     var showConfirmPin by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val haptic = rememberPinHapticFeedback()
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -188,6 +190,9 @@ fun SetupScreen(
                         value = pin,
                         onValueChange = { value ->
                             val digits = value.filter { it.isDigit() }.take(6)
+                            if (digits != pin) {
+                                haptic.performTap()
+                            }
                             pin = digits
                             errorMessage = null
                         },
@@ -219,6 +224,9 @@ fun SetupScreen(
                         value = confirmPin,
                         onValueChange = { value ->
                             val digits = value.filter { it.isDigit() }.take(6)
+                            if (digits != confirmPin) {
+                                haptic.performTap()
+                            }
                             confirmPin = digits
                             errorMessage = null
                         },
@@ -260,7 +268,13 @@ fun SetupScreen(
 
                     Button(
                         onClick = {
-                            errorMessage = onCompleteSetup(profileName, pin, confirmPin)
+                            val result = onCompleteSetup(profileName, pin, confirmPin)
+                            errorMessage = result
+                            if (result != null) {
+                                haptic.performError()
+                            } else {
+                                haptic.performTap()
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
