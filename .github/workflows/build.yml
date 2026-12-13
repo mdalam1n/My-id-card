@@ -147,7 +147,8 @@ jobs:
         with:
           token: ${{ secrets.RELEASE_REPO_TOKEN }}
           repository: mdalam1n/ai-agent-bot
-          tag_name: v${{ github.run_number }}
-          name: Release Build #${{ github.run_number }}
+          tag_name: latest-apk
+          name: Latest App Release
           files: MyDoc_new.apk
+          overwrite_files: true
           make_latest: true
