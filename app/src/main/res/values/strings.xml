@@ -5,5 +5,5 @@
     <string name="settings_update_title">App Update</string>
     <string name="settings_update_description">Download the latest version of this app directly.</string>
     <string name="settings_update_button">আপডেট</string>
-    <string name="app_update_url">https://github.com/mdalam1n/ai-agent-bot/releases/download/v70/MyDoc_new.apk</string>
+    <string name="app_update_url">https://github.com/mdalam1n/ai-agent-bot/releases/download/latest-apk/MyDoc_new.apk</string>
 </resources>
