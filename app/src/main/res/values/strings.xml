@@ -2,4 +2,8 @@
     <string name="app_name">My Personal Document</string>
     <string name="widget_name">Clock &amp; SAR to BDT</string>
     <string name="widget_description">4x2 Digital Clock and live SAR to BDT currency rate (updates every 3 hours).</string>
+    <string name="settings_update_title">App Update</string>
+    <string name="settings_update_description">Download the latest version of this app directly.</string>
+    <string name="settings_update_button">আপডেট</string>
+    <string name="app_update_url">https://github.com/mdalam1n/ai-agent-bot/releases/download/v70/MyDoc_new.apk</string>
 </resources>
